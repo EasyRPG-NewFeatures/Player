@@ -2,6 +2,7 @@
 #include "multiplayer/chat_filter.h"
 #include "multiplayer/chat_panel.h"
 #include "battle_animation.h"
+#include "filefinder.h"
 #include "game_interpreter.h"
 #include "game_map.h"
 #include "game_player.h"
@@ -196,10 +197,40 @@ void ClientManager::SetConfig(const Game_ConfigMultiplayer& mp) {
 	}
 }
 
+static std::string ExtractGameFolderName(std::string_view raw_path) {
+	while (!raw_path.empty() && (raw_path.back() == '/' || raw_path.back() == '\\')) {
+		raw_path.remove_suffix(1);
+	}
+	if (raw_path.empty()) return {};
+	const size_t sep = raw_path.find_last_of("/\\");
+	std::string_view name = (sep == std::string_view::npos) ? raw_path : raw_path.substr(sep + 1);
+	if (name.empty() || name == "." || name == "..") return {};
+	if (name.size() == 2 && ((name[0] >= 'a' && name[0] <= 'z') || (name[0] >= 'A' && name[0] <= 'Z')) && name[1] == ':') {
+		return {};
+	}
+	if (name.size() > 4 && Utils::StrICmp(name.substr(name.size() - 4), ".zip") == 0) {
+		name.remove_suffix(4);
+	}
+	return std::string(name);
+}
+
 void ClientManager::UpdateLocalGameFingerprint() {
 	GameFingerprint fp;
-	fp.game_name = ToString(lcf::Data::system.title_name);
-	if (fp.game_name.empty()) fp.game_name = "EasyRPG Game";
+	std::string title = SanitizeChatText(Player::game_title);
+#ifdef GAME_TITLE
+	const bool is_default_title = (title == GAME_TITLE);
+#else
+	const bool is_default_title = (title == "EasyRPG Player");
+#endif
+	if (title.empty() || is_default_title) {
+#ifdef __EMSCRIPTEN__
+		title = SanitizeChatText(Player::emscripten_game_name);
+#endif
+		if (title.empty()) {
+			title = SanitizeChatText(ExtractGameFolderName(FileFinder::GetFullFilesystemPath(FileFinder::Game())));
+		}
+	}
+	fp.game_name = title.empty() ? std::string("EasyRPG Game") : title;
 	fp.game_name = TruncateUtf8Bytes(fp.game_name, 128);
 	fp.engine_version = Player::IsRPG2k3() ? "2k3" : "2k";
 	if (Player::IsPatchManiac()) fp.engine_version += "+maniac";

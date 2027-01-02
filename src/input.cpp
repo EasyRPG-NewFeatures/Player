@@ -62,6 +62,7 @@ namespace Input {
 	Input::KeyStatus raw_prev;
 	std::bitset<BUTTON_COUNT> overlay_non_typing_triggered;
 	std::deque<OverlayKeyEvent> overlay_keys;
+	std::string overlay_ime_preedit;
 
 	void ClearNonSystemButtonStates() {
 		raw_pressed.reset(); raw_triggered.reset(); raw_released.reset();
@@ -569,6 +570,7 @@ void Input::ReleaseOverlay(uint32_t token) {
 void Input::SetOverlayActive(bool active) {
 	overlay_active = active;
 	overlay_keys.clear();
+	overlay_ime_preedit.clear();
 	if (DisplayUi) {
 		DisplayUi->SetOverlayClipboardActive(active);
 		DisplayUi->DrainTextInput();
@@ -589,9 +591,34 @@ bool Input::IsOverlayActive() {
 
 void Input::PushOverlayKey(OverlayKeyEvent ev) {
 	if (!overlay_active) return;
-	if (overlay_keys.size() < 128) {
-		overlay_keys.push_back(ev);
+	if (overlay_keys.size() < 256) {
+		overlay_keys.push_back(std::move(ev));
 	}
+}
+
+void Input::PushOverlayText(const std::string& text) {
+	if (!overlay_active || text.empty()) return;
+	if (!overlay_keys.empty() && overlay_keys.back().key == OverlayKey::Text) {
+		if (overlay_keys.back().text.size() + text.size() <= 4096u) {
+			overlay_keys.back().text += text;
+		}
+		return;
+	}
+	if (overlay_keys.size() < 256) {
+		overlay_keys.push_back({OverlayKey::Text, false, false, text});
+	}
+}
+
+void Input::SetOverlayImePreedit(const std::string& text) {
+	if (!overlay_active) {
+		overlay_ime_preedit.clear();
+		return;
+	}
+	overlay_ime_preedit = text;
+}
+
+std::string Input::GetOverlayImePreedit() {
+	return overlay_active ? overlay_ime_preedit : std::string();
 }
 
 void Input::DrainOverlayKeys(std::vector<OverlayKeyEvent>& out) {

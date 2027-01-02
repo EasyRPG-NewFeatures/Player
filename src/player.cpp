@@ -936,6 +936,7 @@ void Player::UpdateTitle(std::string new_game_title) {
 	} else {
 		Output::Debug("Could not read game title.");
 	}
+	MP().UpdateLocalGameFingerprint();
 	title << GAME_TITLE;
 	DisplayUi->SetTitle(title.str());
 }

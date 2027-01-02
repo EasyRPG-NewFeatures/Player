@@ -390,6 +390,16 @@ void ChatPanelDrawable::UpdateInput() {
 		}
 	}
 
+	std::string cur_preedit = Input::GetOverlayImePreedit();
+	if (composer.ime_preedit != cur_preedit) {
+		composer.ime_preedit = std::move(cur_preedit);
+		MarkComposerDirty();
+	}
+
+	// Drain out-of-band browser paste buffer (Emscripten) before ordered keys.
+	std::string pasted_in = Input::ConsumeOverlayText();
+	if (!pasted_in.empty()) InsertUtf8(pasted_in);
+
 	std::vector<Input::OverlayKeyEvent> keys;
 	Input::DrainOverlayKeys(keys);
 
@@ -402,9 +412,11 @@ void ChatPanelDrawable::UpdateInput() {
 	auto after_edit = [&]() { UpdateAutocomplete(false); MarkComposerDirty(); };
 	auto apply_history_text = [&](const std::string& text) { view.SetText(text, *font); after_edit(); };
 
-	bool submitted_now = false;
 	for (const auto& kev : keys) {
 		switch (kev.key) {
+			case Input::OverlayKey::Text:
+				if (!kev.text.empty()) InsertUtf8(kev.text);
+				break;
 			case Input::OverlayKey::ScrollUp:
 				if (emoji_picker_open && emoji_scroll_row > 0) --emoji_scroll_row;
 				else ScrollBy(-scroll_step * 2);
@@ -446,7 +458,6 @@ void ChatPanelDrawable::UpdateInput() {
 				view.SetText({}, *font);
 				MarkComposerDirty();
 				RunCommandOrSend(submitted);
-				submitted_now = true;
 				break;
 			}
 			case Input::OverlayKey::Up:
@@ -487,8 +498,6 @@ void ChatPanelDrawable::UpdateInput() {
 		}
 	}
 
-	std::string text_in = Input::ConsumeOverlayText();
-	if (!submitted_now && !text_in.empty()) InsertUtf8(text_in);
 }
 
 void ChatOverlayService::EnsureReady() {

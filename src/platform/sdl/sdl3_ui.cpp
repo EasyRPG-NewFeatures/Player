@@ -694,16 +694,26 @@ bool Sdl3Ui::HandleErrorOutput(const std::string &message) {
 }
 
 void Sdl3Ui::ProcessEvent(SDL_Event &evnt) {
+	if (evnt.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+		SdlOverlay::ClearImeState();
+	}
 	switch (evnt.type) {
 		case SDL_EVENT_TEXT_EDITING:
-			if (Input::IsOverlayActive()) SdlOverlay::SetImeEditing(evnt.edit.text ? evnt.edit.text : "");
+			if (Input::IsOverlayActive()) {
+				const char* edit_txt = evnt.edit.text ? evnt.edit.text : "";
+				SdlOverlay::SetImeEditing(edit_txt);
+				Input::SetOverlayImePreedit(edit_txt);
+			}
 			return;
 
 		case SDL_EVENT_TEXT_INPUT:
 			if (Input::IsOverlayActive() && evnt.text.text) {
 				SdlOverlay::SetImeEditing({});
+				Input::SetOverlayImePreedit({});
 				SdlOverlay::OnTextInput(evnt.text.text);
-				if (pending_text_input.size() < 4096u) pending_text_input += evnt.text.text;
+				if (SdlOverlay::ShouldConsumeTextInput(evnt.text.text)) {
+					Input::PushOverlayText(evnt.text.text);
+				}
 			}
 			return;
 

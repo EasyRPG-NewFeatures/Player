@@ -22,9 +22,35 @@ inline std::string& CurrentImePreedit() {
 	return preedit;
 }
 
+inline bool& SpaceTextPending() {
+	static bool pending = false;
+	return pending;
+}
+
 inline void SetImeEditing(std::string_view text) {
 	CurrentImePreedit().assign(text);
 	IsImeComposing() = !text.empty();
+}
+
+inline void ClearImeState() {
+	CurrentImePreedit().clear();
+	IsImeComposing() = false;
+	SpaceTextPending() = false;
+	Input::SetOverlayImePreedit({});
+}
+
+inline bool ShouldConsumeTextInput(std::string_view text) {
+#ifdef __EMSCRIPTEN__
+	if (SpaceTextPending()) {
+		SpaceTextPending() = false;
+		if (text == " ") {
+			return false;
+		}
+	}
+#else
+	(void)text;
+#endif
+	return true;
 }
 
 #ifdef __EMSCRIPTEN__
@@ -45,7 +71,8 @@ inline void InstallWebClipboardHooks() {
 			var k = (e.key || '').toLowerCase();
 			if (k === 'v') { e.stopPropagation(); return; }
 			if (k === 'c' || k === 'x') {
-				e.stopPropagation();
+				// Only stop propagation for Copy; Cut must still reach SDL so the selection is deleted.
+				if (k === 'c') e.stopPropagation();
 				var txt = window._mpCopyPreview || '';
 				window._mpLastCopy = txt;
 				if (!txt) return;
@@ -87,7 +114,7 @@ inline void InstallWebClipboardHooks() {
 
 inline void SetWebOverlayActive(bool active) {
 	InstallWebClipboardHooks();
-	IsImeComposing() = false;
+	ClearImeState();
 	EM_ASM({
 		window._mpOverlayActive = !!$0;
 		if (!$0) {
@@ -170,6 +197,9 @@ inline bool HandleKeyDown(SDL_Keycode sym, uint16_t mod, bool repeat) {
 	const bool alt = (mod & KMOD_ALT) != 0;
 	constexpr SDL_Keycode kKeyA = SDLK_a, kKeyC = SDLK_c, kKeyV = SDLK_v, kKeyX = SDLK_x, kKeyE = SDLK_e;
 #endif
+	if (sym != SDLK_SPACE || ctrl || alt) {
+		SpaceTextPending() = false;
+	}
 	// Guard shortcuts with !alt so European AltGr typing (e.g. AltGr+E -> €) works.
 	if (ctrl && !alt) {
 		if (sym == SDLK_LEFT) { Input::PushOverlayKey({Input::OverlayKey::WordLeft, shift, repeat}); return true; }
@@ -183,10 +213,12 @@ inline bool HandleKeyDown(SDL_Keycode sym, uint16_t mod, bool repeat) {
 		if (sym == kKeyE && !repeat) { Input::PushOverlayKey({Input::OverlayKey::ToggleEmoji, false, false}); return true; }
 	}
 #ifdef __EMSCRIPTEN__
-	// Insert Space directly in event order rather than appending at end of frame buffer.
+	// Insert Space directly in event order and consume keydown so shells/browsers
+	// that preventDefault() Space cannot swallow it; deduplicate SDL_TEXTINPUT(" ").
 	if (sym == SDLK_SPACE && !ctrl && !alt) {
-		Input::PushOverlayKey({Input::OverlayKey::Right, false, false});
-		return false;
+		Input::PushOverlayText(" ");
+		SpaceTextPending() = true;
+		return true;
 	}
 #endif
 	struct KeyMap { SDL_Keycode sym; Input::OverlayKey okey; bool allow_rep; };

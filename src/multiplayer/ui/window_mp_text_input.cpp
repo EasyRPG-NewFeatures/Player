@@ -211,11 +211,26 @@ void Window_MpTextInput::Update() {
 		}
 	}
 
+	auto font = Font::Default();
+	std::string cur_preedit = Input::GetOverlayImePreedit();
+	if (input_buf.ime_preedit != cur_preedit) {
+		input_buf.ime_preedit = std::move(cur_preedit);
+		dirty = true;
+		ime_dirty = true;
+	}
+
+	// Drain out-of-band browser paste buffer (Emscripten) before ordered keys.
+	std::string pasted_in = Input::ConsumeOverlayText();
+	if (!pasted_in.empty() && input_buf.InsertUtf8(pasted_in, *font)) { dirty = true; ime_dirty = true; }
+
 	std::vector<Input::OverlayKeyEvent> keys;
 	Input::DrainOverlayKeys(keys);
-	auto font = Font::Default();
 
 	for (const auto& kev : keys) {
+		if (kev.key == Input::OverlayKey::Text) {
+			if (!kev.text.empty() && input_buf.InsertUtf8(kev.text, *font)) { dirty = true; ime_dirty = true; }
+			continue;
+		}
 		if (kev.key == Input::OverlayKey::Escape) { Cancel(); return; }
 		if (kev.key == Input::OverlayKey::Tab) { PlaySe(Game_System::SFX_Cursor); ToggleKeyboard(); continue; }
 		if (kev.key == Input::OverlayKey::Return) {
@@ -246,8 +261,6 @@ void Window_MpTextInput::Update() {
 		if (input_buf.HandleOverlayKey(kev, *font)) { dirty = true; ime_dirty = true; }
 	}
 
-	std::string text_in = Input::ConsumeOverlayText();
-	if (!text_in.empty() && input_buf.InsertUtf8(text_in, *font)) { dirty = true; ime_dirty = true; }
 	if (dirty) Refresh();
 	if (ime_dirty) SyncImeBounds();
 	if (active && !confirmed && !cancelled) input_buf.SyncCopyPreview();

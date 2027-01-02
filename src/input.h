@@ -165,17 +165,22 @@ namespace Input {
 		WordBackspace, WordDelete,
 		Return, Escape, SelectAll, Copy, Cut, Paste,
 		Tab, ToggleEmoji, PageUp, PageDown, ScrollUp, ScrollDown,
+		Text,
 	};
 	struct OverlayKeyEvent {
 		OverlayKey key;
 		bool shift = false;
 		bool repeat = false;
+		std::string text = {};
 	};
 	uint32_t AcquireOverlay();
 	void ReleaseOverlay(uint32_t token);
 	void SetOverlayActive(bool active);
 	bool IsOverlayActive();
 	void PushOverlayKey(OverlayKeyEvent ev);
+	void PushOverlayText(const std::string& text);
+	void SetOverlayImePreedit(const std::string& text);
+	std::string GetOverlayImePreedit();
 	void DrainOverlayKeys(std::vector<OverlayKeyEvent>& out);
 	std::string ConsumeOverlayText();
 	bool IsNonTypingButtonTriggered(InputButton button);
